@@ -1,14 +1,11 @@
-# PRE-PUMP ENGINE V3.1 - Railway / GitHub deployment
+# PRE-PUMP ENGINE V3 - Railway / GitHub deployment
 # Configure real values in Railway -> Service -> Variables.
 # Never commit your Telegram token to GitHub.
-
-# IMPORTANTE: 'bingx' debe estar en EXCHANGES si BINGX_GATE_ENABLED=true (si no, se rechaza el 100% de las señales).
-EXCHANGES=binance,bybit,okx,bingx
+EXCHANGES=binance,bybit,okx
 QUOTE_ASSET=USDT
-MAX_SYMBOLS_PER_EXCHANGE=80
+MAX_SYMBOLS_PER_EXCHANGE=60
 UNIVERSE_REFRESH_SECONDS=900
-UNIVERSE_RETRY_SECONDS=30
-MIN_24H_TURNOVER_USDT=3000000
+MIN_24H_TURNOVER_USDT=5000000
 
 # OKX EEA endpoints. Change only if your OKX region requires another domain.
 OKX_REST_BASE=https://eea.okx.com
@@ -16,35 +13,31 @@ OKX_WS_URL=wss://wseea.okx.com/ws/v5/public
 
 WINDOW_SECONDS=30
 MIN_TRADES_10S=12
-# Techo teórico del score = 87.3. BREAKOUT_SCORE por encima de ese valor no puede dispararse nunca.
-PREPUMP_SCORE=65
-BREAKOUT_SCORE=80
+PREPUMP_SCORE=75
+BREAKOUT_SCORE=88
 MIN_VOLUME_10S_USDT=15000
 MIN_BUY_AGGRESSOR_PCT=58
-# Si solo hay un exchange vivo para el activo, la confirmación cruzada se ajusta sola (min(valor, exchanges vivos)).
 MIN_CROSS_EXCHANGE_CONFIRMATIONS=1
 ALERT_COOLDOWN_SECONDS=600
 
 # Required for Telegram alerts
 TELEGRAM_TOKEN=
 TELEGRAM_CHAT_ID=
-# Envía un mensaje de prueba al arrancar (pon false para desactivarlo)
-TELEGRAM_STARTUP_MESSAGE=true
 
 # Railway supplies PORT automatically. Do not hardcode it in Railway Variables.
 HOST=0.0.0.0
 PORT=8080
 LOG_LEVEL=INFO
 
-# BingX Persistent Liquidity Confirmation (BPLC)
-# Public market data only; no BingX API key is needed for this scanner.
-BINGX_GATE_ENABLED=true
-BINGX_MIN_BOOK_IMBALANCE=0.56
-BINGX_MIN_BUY_AGGRESSOR_PCT=54
-BINGX_MAX_SPREAD_PCT=0.20
-BINGX_MIN_VOLUME_10S_USDT=5000
-BINGX_MIN_TRADES_10S=6
-BINGX_MAX_BOOK_AGE_SECONDS=5
-BINGX_MIN_BOOK_PERSISTENCE=0.70
-# Tema de profundidad de BingX sin sufijo de intervalo (el sufijo @500ms puede no estar soportado en swaps)
-BINGX_DEPTH_TOPIC=depth20
+# ---- v3.1: medición de resultados (winrate) ----
+# Para conservar el historial entre reinicios: Railway -> Service -> Volumes -> monta un volumen en /data y pon DATA_DIR=/data
+DATA_DIR=
+ENTRY_DELAY_SECONDS=5
+SLIPPAGE_PCT=0.03
+TP_PCT=1.0
+SL_PCT=0.6
+TRACK_HORIZONS=60,180,300,900
+PRIMARY_HORIZON_SECONDS=300
+SHADOW_SCORE=65
+SHADOW_COOLDOWN_SECONDS=300
+BASELINE_PER_HOUR=30

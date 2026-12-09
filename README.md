@@ -102,34 +102,14 @@ Puedes ajustar estos valores en Railway → tu servicio → Variables. Si aún h
 Tras desplegar el servicio en Railway: abre el proyecto → servicio del bot → Settings → Networking → Generate Domain. Copia el dominio HTTPS generado y ábrelo en el navegador. La ruta raíz `/` muestra el panel; `/health` comprueba que la aplicación responde. El panel se actualiza automáticamente y muestra exchanges conectados, contratos vigilados, alertas en memoria y últimas señales.
 
 
-## Actualización BPLC para BingX
+## v3.1 — Medición de resultados (winrate)
 
-Esta versión añade BingX USDT-M Perpetual como fuente de datos pública y como filtro local de calidad. No necesita API Key de BingX porque solo consume el WebSocket público de mercado.
+Hasta la v3.0 el bot enviaba alertas pero **nunca comprobaba qué ocurría después**, así que no existía ningún winrate. La v3.1 sigue cada señal (entrada simulada *long* con retraso de `ENTRY_DELAY_SECONDS`) y mide el resultado **neto de comisiones taker y slippage** a 60 s, 3 min, 5 min y 15 min, además de un TP/SL simulado.
 
-### Qué hace el filtro BPLC
+Se registran tres grupos: `ALERT` (alertas enviadas), `SHADOW` (candidatas que NO alertaron: score ≥ `SHADOW_SCORE` pero filtradas) y `BASELINE` (entradas aleatorias de control). Una alerta solo aporta valor si supera a `BASELINE`.
 
-1. Detecta aceleración y compras agresivas en Binance, Bybit, OKX y BingX.
-2. Antes de alertar, exige datos recientes del libro de BingX.
-3. Calcula el desequilibrio comprador en los 10 primeros niveles de profundidad.
-4. Exige persistencia del desequilibrio en varias actualizaciones, flujo comprador, volumen mínimo y spread máximo.
-5. Descarta señales si el libro está desactualizado o la liquidez compradora desaparece rápidamente.
+- `/api/performance` — winrate (con intervalo de confianza 95 %), expectancy y profit factor por grupo, horizonte, exchange, tramo de score y confirmaciones cruzadas.
+- `/api/outcomes?limit=500&kind=alert` — resultados individuales con todas las métricas (para analizarlos offline).
+- Para que el historial sobreviva a los reinicios, añade un **Volume** en Railway y define `DATA_DIR=/data`.
 
-El filtro es experimental. Las órdenes visibles pueden cancelarse y el desequilibrio no garantiza ejecución ni dirección futura. Los umbrales son iniciales y deben calibrarse con datos registrados.
-
-### Variables nuevas
-
-- `BINGX_GATE_ENABLED=true`
-- `BINGX_MIN_BOOK_IMBALANCE=0.56`
-- `BINGX_MIN_BUY_AGGRESSOR_PCT=54`
-- `BINGX_MAX_SPREAD_PCT=0.20`
-- `BINGX_MIN_VOLUME_10S_USDT=5000`
-- `BINGX_MAX_BOOK_AGE_SECONDS=3`
-- `BINGX_MIN_BOOK_PERSISTENCE=0.70`
-
-### Velocidad y ejecución
-
-El programa solo genera alertas; no coloca órdenes. Para ejecutar manualmente más rápido, deja BingX abierto en la pantalla de futuros del contrato que operas y configura de antemano el modo de posición, margen, apalancamiento y tamaño. No compartas API Secret ni habilites permisos de retirada. Una futura ejecución automática debe empezar en VST/demo, con límites de riesgo, validación de cantidad/precio, protección de duplicados y confirmación explícita antes de pasar a real.
-
-### Verificación
-
-`/api/status` debe mostrar `bingx` en exchanges y `bingx_gate_enabled: true`. Si no hay señales al principio, puede ser porque el filtro necesita acumular snapshots del libro; no reduzcas los filtros sin revisar primero logs y datos.
+Correcciones incluidas: Binance recibía `bookTicker` por la conexión equivocada (ahora `aggTrade` va por `/market` y `bookTicker` por `/public`), Bybit ponía bid/ask a 0 en mensajes *delta*, los contratos que salían del universo nunca se eliminaban, y `1000PEPE`/`PEPE` ahora cuentan como el mismo activo en la confirmación cruzada.
