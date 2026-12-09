@@ -31,7 +31,12 @@ log = logging.getLogger("pre_pump_v3")
 
 # ------------------------------- configuration -------------------------------
 QUOTE = os.getenv("QUOTE_ASSET", "USDT").upper()
-EXCHANGES = [x.strip().lower() for x in os.getenv("EXCHANGES", "binance,bybit,okx").split(",") if x.strip()]
+SUPPORTED_EXCHANGES = ("binance", "bybit", "okx")
+_requested_exchanges = [x.strip().lower() for x in os.getenv("EXCHANGES", "binance,bybit,okx").split(",") if x.strip()]
+EXCHANGES = [x for x in dict.fromkeys(_requested_exchanges) if x in SUPPORTED_EXCHANGES] or list(SUPPORTED_EXCHANGES)
+_ignored = [x for x in _requested_exchanges if x not in SUPPORTED_EXCHANGES]
+if _ignored:
+    log.warning("Exchanges no soportados ignorados en EXCHANGES: %s (soportados: %s)", ",".join(_ignored), ",".join(SUPPORTED_EXCHANGES))
 MAX_SYMBOLS = int(os.getenv("MAX_SYMBOLS_PER_EXCHANGE", "120"))
 UNIVERSE_REFRESH = int(os.getenv("UNIVERSE_REFRESH_SECONDS", "900"))
 MIN_24H_TURNOVER = float(os.getenv("MIN_24H_TURNOVER_USDT", "1000000"))
@@ -508,26 +513,38 @@ async def handle_binance(msg: dict) -> None:
         state.bid, state.ask = as_float(data.get("b")), as_float(data.get("a"))
 
 async def _binance_conn(path: str, streams: list[str]) -> None:
-    url = f"wss://fstream.binance.com/{path}/stream"
+    """One routed Binance connection. Streams go in the URL (documented combined-stream form)."""
+    url = f"wss://fstream.binance.com/{path}/stream?streams=" + "/".join(streams)
     async with websockets.connect(url, ping_interval=20, ping_timeout=20, max_size=2**23) as ws:
-        for i in range(0, len(streams), 150):
-            await ws.send(json.dumps({"method": "SUBSCRIBE", "params": streams[i:i+150], "id": i + 1}))
-            await asyncio.sleep(0.15)
+        log.info("Binance /%s conectado (%d streams)", path, len(streams))
         async for raw in ws:
             try:
                 await handle_binance(json.loads(raw))
             except Exception:
                 log.debug("Evento Binance inválido", exc_info=True)
 
+async def _binance_loop(path: str, streams: list[str]) -> None:
+    # Each connection reconnects on its own, so a failure on /public no longer kills /market (and vice versa),
+    # and the REAL cause is logged (a TaskGroup only reported "unhandled errors in a TaskGroup").
+    delay = 2
+    while True:
+        try:
+            await _binance_conn(path, streams)
+            delay = 2
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            log.warning("Binance /%s caído: %s: %s%s; reintento en %ss", path, type(exc).__name__, exc,
+                        f" (HTTP {status})" if status else "", delay)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 60)
+
 async def binance_worker(symbols: list[str]) -> None:
-    # Binance split the USD-M WebSocket (legacy URLs retired 2026-04-23): aggTrade is served on /market and
-    # bookTicker on /public. Per Binance docs a connection does not receive the other category, so bid/ask
-    # (hence spread score) were never updated from the single /market connection used before.
+    # Binance split the USD-M WebSocket: aggTrade on /market, bookTicker on /public.
     agg = [f"{s.lower()}@aggTrade" for s in symbols]
     book = [f"{s.lower()}@bookTicker" for s in symbols]
-    async with asyncio.TaskGroup() as tg:
-        tg.create_task(_binance_conn("market", agg))
-        tg.create_task(_binance_conn("public", book))
+    await asyncio.gather(_binance_loop("market", agg), _binance_loop("public", book))
 
 async def bybit_worker(symbols: list[str]) -> None:
     url = "wss://stream.bybit.com/v5/public/linear"
@@ -613,7 +630,9 @@ async def resilient_worker(exchange: str, worker, symbols: list[str]) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.warning("WebSocket %s desconectado: %s; reintento en %ss", exchange, exc, delay)
+            inner = getattr(exc, "exceptions", None)
+            detail = "; ".join(f"{type(e).__name__}: {e}" for e in inner) if inner else f"{type(exc).__name__}: {exc}"
+            log.warning("WebSocket %s desconectado: %s; reintento en %ss", exchange, detail, delay)
             await asyncio.sleep(delay)
             delay = min(delay * 2, 60)
 
